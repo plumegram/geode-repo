@@ -69,6 +69,7 @@ private:
             uint32_t size = htonl(static_cast<uint32_t>(packet.size()));
             if (!sendAll(client, reinterpret_cast<char*>(&size), sizeof(size)) ||
                 !sendAll(client, packet.data(), static_cast<int>(packet.size()))) return false;
+            log::info("LAN Live Builder: sent level snapshot ({} bytes)", packet.size());
             m_lastSent = std::move(packet);
             return true;
         }
@@ -82,6 +83,7 @@ private:
         if (size == 0 || size > 8 * 1024 * 1024) return false;
         std::string packet(size, '\0');
         if (!receiveAll(client, packet.data(), static_cast<int>(size))) return false;
+        log::info("LAN Live Builder: received level snapshot ({} bytes)", packet.size());
         std::lock_guard lock(m_mutex);
         m_incoming = std::move(packet);
         return true;
@@ -89,7 +91,11 @@ private:
 
     void run() {
         WSADATA data{};
-        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return;
+        int startupResult = WSAStartup(MAKEWORD(2, 2), &data);
+        if (startupResult != 0) {
+            log::error("LAN Live Builder: WSAStartup failed ({})", startupResult);
+            return;
+        }
         const auto port = static_cast<unsigned short>(Mod::get()->getSettingValue<int64_t>("port"));
         const bool builder = Mod::get()->getSettingValue<std::string>("role") == "builder";
         SOCKET listener = INVALID_SOCKET;
@@ -100,7 +106,19 @@ private:
             address.sin_family = AF_INET;
             address.sin_addr.s_addr = htonl(INADDR_ANY);
             address.sin_port = htons(port);
-            if (listener == INVALID_SOCKET || bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR || listen(listener, 1) == SOCKET_ERROR) goto done;
+            if (listener == INVALID_SOCKET) {
+                log::error("LAN Live Builder: socket creation failed ({})", WSAGetLastError());
+                goto done;
+            }
+            if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+                log::error("LAN Live Builder: bind on port {} failed ({})", port, WSAGetLastError());
+                goto done;
+            }
+            if (listen(listener, 1) == SOCKET_ERROR) {
+                log::error("LAN Live Builder: listen failed ({})", WSAGetLastError());
+                goto done;
+            }
+            log::info("LAN Live Builder: waiting for player on TCP port {}", port);
             u_long nonblocking = 1;
             ioctlsocket(listener, FIONBIO, &nonblocking);
         }
@@ -109,7 +127,12 @@ private:
                 if (builder) {
                     sockaddr_in peer{}; int peerSize = sizeof(peer);
                     SOCKET accepted = accept(listener, reinterpret_cast<sockaddr*>(&peer), &peerSize);
-                    if (accepted != INVALID_SOCKET) client = accepted;
+                    if (accepted != INVALID_SOCKET) {
+                        u_long blocking = 0;
+                        ioctlsocket(accepted, FIONBIO, &blocking);
+                        client = accepted;
+                        log::info("LAN Live Builder: player connected");
+                    }
                 } else {
                     client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
                     sockaddr_in address{};
@@ -118,14 +141,18 @@ private:
                     auto ip = Mod::get()->getSettingValue<std::string>("host-ip");
                     if (client == INVALID_SOCKET || (address.sin_addr.s_addr = inet_addr(ip.c_str())) == INADDR_NONE ||
                         connect(client, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
+                        auto error = WSAGetLastError();
                         if (client != INVALID_SOCKET) closesocket(client);
                         client = INVALID_SOCKET;
+                        log::warn("LAN Live Builder: cannot connect to {}:{} ({})", ip, port, error);
                         std::this_thread::sleep_for(std::chrono::seconds(2));
                         continue;
                     }
+                    log::info("LAN Live Builder: connected to builder at {}:{}", ip, port);
                 }
             }
             if (client != INVALID_SOCKET && !exchange(client)) {
+                log::warn("LAN Live Builder: connection closed ({})", WSAGetLastError());
                 closesocket(client); client = INVALID_SOCKET; m_lastSent.clear();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -183,6 +210,7 @@ class $modify(LiveBuilderPlay, PlayLayer) {
         this->createObjectsFromSetupFinished();
         if (m_level) m_level->m_levelString = snapshot;
         s_lastApplied = std::move(snapshot);
+        log::info("LAN Live Builder: applied level snapshot in current PlayLayer");
     }
 };
 
