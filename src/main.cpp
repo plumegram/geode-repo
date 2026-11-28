@@ -28,8 +28,7 @@ public:
 
     void start() {
         if (m_running.exchange(true)) return;
-        m_worker = std::thread([this] { run(); });
-        m_worker.detach();
+        std::thread([this] { run(); }).detach();
     }
 
 private:
