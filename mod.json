@@ -1,0 +1,32 @@
+{
+  "geode": "4.0.0",
+  "gd": { "win": "2.2091" },
+  "id": "codex.lan-live-builder",
+  "name": "LAN Live Builder",
+  "version": "0.1.0",
+  "developer": "Codex",
+  "description": "LAN level snapshot sync prototype for a builder and a player.",
+  "settings": {
+    "role": {
+      "name": "Role",
+      "description": "Builder runs in the editor; Player runs the level.",
+      "type": "string",
+      "default": "builder",
+      "one-of": ["builder", "player"]
+    },
+    "host-ip": {
+      "name": "Builder LAN IP",
+      "description": "IPv4 address of the computer running the builder role.",
+      "type": "string",
+      "default": "127.0.0.1"
+    },
+    "port": {
+      "name": "LAN port",
+      "description": "TCP port opened by the builder.",
+      "type": "int",
+      "default": 24861,
+      "min": 1024,
+      "max": 65535
+    }
+  }
+}
