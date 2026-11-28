@@ -1,8 +1,7 @@
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <Geode/Geode.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <winsock.h>
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -118,7 +117,7 @@ private:
                     address.sin_family = AF_INET;
                     address.sin_port = htons(port);
                     auto ip = Mod::get()->getSettingValue<std::string>("host-ip");
-                    if (client == INVALID_SOCKET || inet_pton(AF_INET, ip.c_str(), &address.sin_addr) != 1 ||
+                    if (client == INVALID_SOCKET || (address.sin_addr.s_addr = inet_addr(ip.c_str())) == INADDR_NONE ||
                         connect(client, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR) {
                         if (client != INVALID_SOCKET) closesocket(client);
                         client = INVALID_SOCKET;
